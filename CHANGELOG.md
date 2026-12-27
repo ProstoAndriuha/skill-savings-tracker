@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.1.0 — 2026-12-27
+
+### Added
+- **Baseline Prompt Budget (`--budget`, `scripts/budget.mjs`):** Measures always-on rules, enabled skill metadata index, and MCP tool schemas (lazy vs full), detects duplicate MCP tool names across servers, and estimates per-100-turn baseline cost.
+- **Prompt Cache Doctor (`--cache-doctor`, `scripts/cache-doctor.mjs`):** Pinpoints non-cold prompt cache drops by root cause (`model-switch`, `media-after-150k`, `media-injected`, `ttl-idle-gap`, `context-compact-or-reset`, `system-or-hook-mutation`, `unknown-prefix-change`) and calculates extra USD wasted vs cached input rates.
+- **Hook Guard Audit (`--hooks`, `scripts/hooks-audit.mjs`):** Audits `hooks.json` across `~/.gemini/config` and installed plugins for missing scripts, wildcard hot-event matchers, high timeouts (`>10s`), duplicate event/matcher registrations, and inline/network commands.
+- **Safe Transcript Redaction (`--redact <id|file>`, `scripts/redact.mjs`):** Sanitizes API keys, GitHub/AWS/Slack tokens, JWTs, Bearer headers, emails, non-loopback IPv4s, and Linux/macOS/Windows home paths while preserving valid JSONL (`stdout` by default; opt-in `--out <file>`).
+- Full `text`, `--md`, and `--json` formatting support for `--budget`, `--cache-doctor`, and `--hooks`.
+- Unit tests covering all 4 new modules in `test/report.test.mjs`.
+
 ## v2.0.0 — 2026-12-27
 
 ### Added

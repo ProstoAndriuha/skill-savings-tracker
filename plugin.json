@@ -1,6 +1,6 @@
 {
   "name": "skill-savings-tracker",
   "displayName": "Skill Savings & Transcript Auditor",
-  "version": "2.0.0",
-  "description": "Read-only, zero-overhead Antigravity transcript.jsonl auditor: tracks tool usage, batched round-trips, conservative token/cost savings, A/B comparisons, and context bloat diagnostics across projects and models."
+  "version": "2.1.0",
+  "description": "Read-only, zero-overhead Antigravity transcript.jsonl & setup auditor: tracks token usage, conservative savings, A/B comparisons, baseline prompt budget (--budget), cache drop causes (--cache-doctor), hook audits (--hooks), and safe transcript redaction (--redact)."
 }

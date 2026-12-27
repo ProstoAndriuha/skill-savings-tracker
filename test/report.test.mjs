@@ -4,7 +4,22 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { analyze, parseLocalDateBound, projectFromPath, toDayKey } from "../scripts/analyzer.mjs";
-import { formatCsv, formatJson, formatMarkdown, formatText } from "../scripts/formatters.mjs";
+import { analyzeBudget } from "../scripts/budget.mjs";
+import { analyzeCacheDoctor } from "../scripts/cache-doctor.mjs";
+import {
+  formatBudgetMarkdown,
+  formatBudgetText,
+  formatCacheDoctorMarkdown,
+  formatCacheDoctorText,
+  formatCsv,
+  formatHooksMarkdown,
+  formatHooksText,
+  formatJson,
+  formatMarkdown,
+  formatText,
+} from "../scripts/formatters.mjs";
+import { analyzeHooks } from "../scripts/hooks-audit.mjs";
+import { redactTranscript } from "../scripts/redact.mjs";
 
 function makeTempBrain(chats) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "sst-test-"));
@@ -239,7 +254,7 @@ test("A/B compare, audit diagnostics, and formatters", () => {
     assert.ok(csvProj.includes("app"));
 
     const parsed = JSON.parse(formatJson(res));
-    assert.equal(parsed.meta.version, "2.0.0");
+    assert.equal(parsed.meta.version, "2.1.0");
     assert.equal(parsed.meta.methodology, "conservative-cached-rate");
   } finally {
     cleanup(brain);
@@ -262,5 +277,174 @@ test("cross-platform projectFromPath and real .git root discovery", () => {
     assert.equal(projectFromPath(nested), path.basename(repoDir));
   } finally {
     cleanup(repoDir);
+  }
+});
+
+test("budget audit calculates rules, skills, MCP schemas, duplicates, and disabled plugins", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sst-budget-"));
+  const cfgDir = path.join(tmp, "config");
+  const mcpDir = path.join(tmp, "mcp");
+  fs.mkdirSync(path.join(cfgDir, "rules"), { recursive: true });
+  fs.mkdirSync(path.join(cfgDir, "skills", "my-skill"), { recursive: true });
+  fs.mkdirSync(path.join(cfgDir, "plugins", "disabled-p", "rules"), { recursive: true });
+  fs.mkdirSync(path.join(mcpDir, "srv-a"), { recursive: true });
+  fs.mkdirSync(path.join(mcpDir, "srv-b"), { recursive: true });
+
+  fs.writeFileSync(path.join(cfgDir, "config.json"), JSON.stringify({ plugins: { "disabled-p": { enabled: false } } }));
+  fs.writeFileSync(path.join(cfgDir, "rules", "always.md"), "A".repeat(8000));
+  fs.writeFileSync(path.join(cfgDir, "plugins", "disabled-p", "rules", "off.md"), "B".repeat(4000));
+  fs.writeFileSync(
+    path.join(cfgDir, "skills", "my-skill", "SKILL.md"),
+    "---\nname: my-skill\ndescription: Short test skill.\n---\nBody\n"
+  );
+  fs.writeFileSync(path.join(mcpDir, "srv-a", "search.json"), "{}".repeat(6500));
+  fs.writeFileSync(path.join(mcpDir, "srv-b", "search.json"), "{\"x\":1}");
+
+  try {
+    const res = analyzeBudget({ configDir: cfgDir, mcpDir });
+    assert.equal(res.summary.enabledRules, 1);
+    assert.equal(res.summary.disabledPlugins, 1);
+    assert.equal(res.summary.enabledSkills, 1);
+    assert.equal(res.summary.mcpServers, 2);
+    assert.equal(res.summary.mcpTools, 2);
+    assert.equal(res.duplicateTools.length, 1);
+    assert.equal(res.duplicateTools[0].tool, "search");
+    assert.ok(res.mcpServers.find((s) => s.server === "srv-a").heavy);
+    assert.ok(res.recommendations.length >= 2);
+    assert.ok(formatBudgetText(res).includes("Baseline Prompt Budget Audit v2.1.0"));
+    assert.ok(formatBudgetMarkdown(res).includes("## MCP Servers"));
+  } finally {
+    cleanup(tmp);
+  }
+});
+
+test("cache-doctor classifies model-switch, media-after-150k, and ttl-idle-gap", () => {
+  const brain = makeTempBrain({
+    cd1: [
+      {
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-12-27T10:00:00Z",
+        model: "gemini-4-neon-high",
+        input_tokens: 20_000,
+        cache_read_tokens: 140_000,
+        output_tokens: 400,
+        tool_calls: [{ name: "read_file", args: { Path: "/home/alice/Projects/app/shot.png" } }],
+      },
+      {
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-12-27T10:01:00Z",
+        model: "gemini-4-neon-high",
+        input_tokens: 150_000,
+        cache_read_tokens: 10_000,
+        output_tokens: 400,
+        tool_calls: [],
+      },
+      {
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-12-27T10:02:00Z",
+        model: "gemini-helium-medium",
+        input_tokens: 160_000,
+        cache_read_tokens: 0,
+        output_tokens: 300,
+        tool_calls: [],
+      },
+      {
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-12-27T10:20:00Z",
+        model: "gemini-helium-medium",
+        input_tokens: 165_000,
+        cache_read_tokens: 0,
+        output_tokens: 300,
+        tool_calls: [],
+      },
+    ],
+  });
+
+  try {
+    const res = analyzeCacheDoctor({ dirs: [brain], tz: "UTC" });
+    assert.equal(res.summary.totalTurns, 4);
+    assert.equal(res.summary.coldStarts, 1);
+    assert.equal(res.summary.missEvents, 3);
+    const causes = new Set(res.byCause.map((c) => c.cause));
+    assert.ok(causes.has("media-after-150k"));
+    assert.ok(causes.has("model-switch"));
+    assert.ok(causes.has("ttl-idle-gap"));
+    assert.ok(res.summary.totalWastedUsd > 0);
+    assert.ok(formatCacheDoctorText(res).includes("Prompt Cache Doctor v2.1.0"));
+    assert.ok(formatCacheDoctorMarkdown(res).includes("## By Root Cause"));
+  } finally {
+    cleanup(brain);
+  }
+});
+
+test("hooks-audit detects missing scripts, wildcard hot events, high timeouts, and duplicates", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sst-hooks-"));
+  const p1 = path.join(tmp, "plugins", "alpha");
+  const p2 = path.join(tmp, "plugins", "beta");
+  fs.mkdirSync(path.join(p1, "hooks"), { recursive: true });
+  fs.mkdirSync(p2, { recursive: true });
+  fs.writeFileSync(path.join(p1, "hooks", "ok.mjs"), "console.log('{}');");
+  fs.writeFileSync(
+    path.join(p1, "hooks.json"),
+    JSON.stringify({
+      alpha: {
+        PostToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "node ./hooks/ok.mjs", timeout: 15 }] }],
+      },
+    })
+  );
+  fs.writeFileSync(
+    path.join(p2, "hooks.json"),
+    JSON.stringify({
+      beta: {
+        PostToolUse: [{ type: "command", command: "node ./hooks/missing.mjs", timeout: 5 }],
+      },
+    })
+  );
+
+  try {
+    const res = analyzeHooks({ configDir: tmp });
+    assert.equal(res.summary.pluginsWithHooks, 2);
+    assert.equal(res.summary.activeHooks, 2);
+    const codes = new Set(res.findings.map((f) => f.code));
+    assert.ok(codes.has("missing-script"));
+    assert.ok(codes.has("wildcard-hot-event"));
+    assert.ok(codes.has("high-timeout"));
+    assert.ok(codes.has("duplicate-event-hook"));
+    assert.ok(formatHooksText(res).includes("Hook Guard Audit v2.1.0"));
+    assert.ok(formatHooksMarkdown(res).includes("## Findings"));
+  } finally {
+    cleanup(tmp);
+  }
+});
+
+test("redactTranscript sanitizes secrets, emails, IPs, and home paths while keeping valid JSONL", () => {
+  const brain = makeTempBrain({
+    "deadbeef-1234-5678": [
+      {
+        type: "GENERIC",
+        content:
+          "Token ghp_abcdefghijklmnopqrstuvwxyz123456 email alice@example.com ip 192.168.1.42 loop 127.0.0.1 path /home/alice/secret.txt win C:\\Users\\bob\\file.txt",
+      },
+    ],
+  });
+
+  try {
+    const res = redactTranscript("deadbeef", { dirs: [brain], homedir: "/home/alice" });
+    assert.equal(res.meta.chatId, "deadbeef-1234-5678");
+    assert.equal(res.meta.lines, 1);
+    assert.ok(res.redactions.secrets >= 1);
+    assert.equal(res.redactions.emails, 1);
+    assert.equal(res.redactions.ips, 1);
+    assert.ok(res.redactions.homePaths >= 2);
+    assert.ok(!res.content.includes("ghp_"));
+    assert.ok(!res.content.includes("alice@example.com"));
+    assert.ok(!res.content.includes("192.168.1.42"));
+    assert.ok(res.content.includes("127.0.0.1"));
+    assert.ok(!res.content.includes("/home/alice"));
+    assert.ok(!res.content.includes("Users\\bob"));
+    const parsedLine = JSON.parse(res.content.trim());
+    assert.equal(parsedLine.type, "GENERIC");
+  } finally {
+    cleanup(brain);
   }
 });

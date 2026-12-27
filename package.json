@@ -1,6 +1,6 @@
 {
   "name": "skill-savings-tracker",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "license": "MIT",
   "description": "Read-only, zero-overhead Google Antigravity transcript.jsonl auditor for token usage, batched round-trips, conservative USD savings, A/B comparisons, and context bloat diagnostics.",

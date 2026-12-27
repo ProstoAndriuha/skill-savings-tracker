@@ -15,6 +15,10 @@ Compare real tool efficiency across optimizer plugins (`agy-fast`, `context-mode
 - **Cross-platform auto-discovery:** Finds `~/.gemini/antigravity/brain` and `~/.gemini/antigravity-cli/brain` (or custom paths via `--dir` / `AGY_BRAIN_DIR`). Infers project names via `.git` root discovery with Linux, macOS, and Windows path fallbacks.
 - **Conservative, transparent savings math:** Evaluates avoided extra turns at the **cached** input rate (not inflated uncached rates) and avoids double-counting `context-mode` blocked reads into `baseline`.
 - **Actionable `--audit` diagnostics:** Top 5 noisy tool outputs, cache-miss spikes, `/compact` savings opportunity, duplicate/sequential `read_file` counts, `[lean-ctx]` nudge counts, bloated chats, and daily trends.
+- **Prompt Cache Doctor (`--cache-doctor`):** Attributes every non-cold prompt cache drop to its likely root cause (`model-switch`, `media-after-150k`, `ttl-idle-gap`, `context-compact-or-reset`, `system-or-hook-mutation`) and calculates exact extra USD wasted vs cached rates.
+- **Baseline Prompt Budget (`--budget`):** Audits always-on rules, enabled skill metadata, and MCP tool schemas (including duplicate tool names across servers) to quantify per-turn token tax before your first message.
+- **Hook Guard Audit (`--hooks`):** Scans all installed `hooks.json` files for missing scripts, wildcard hot-event matchers (`*` on `PreToolUse`/`PostToolUse`/`PreInvocation`), high timeouts (`>10s`), and competing duplicate hooks.
+- **Safe Transcript Redaction (`--redact <id|file>`):** Strips API keys, tokens, JWTs, emails, non-loopback IPs, and home paths while keeping valid JSONL (prints to `stdout` by default; writes to disk only with explicit `--out <file>`).
 - **A/B comparisons (`--compare YYYY-MM-DD`):** Side-by-side before/after metrics (avg context, avg output, cache hit %, $/turn, save %, fast-tool share, >150k ctx turn %).
 - **Flexible exports:** Terminal tables, JSON (`--json`), GitHub-flavored Markdown (`--md`), and RFC-4180 CSV (`--csv days|projects|skills|models`).
 
@@ -54,6 +58,18 @@ node scripts/report.mjs --week --audit
 # A/B comparison before vs after enabling an optimizer
 node scripts/report.mjs --compare 2026-12-26
 
+# Audit baseline prompt token tax (rules, skill index, MCP schemas)
+node scripts/report.mjs --budget
+
+# Diagnose why prompt cache dropped and how much USD it cost
+node scripts/report.mjs --week --cache-doctor
+
+# Inspect all installed hooks.json files for dead/risky/duplicate hooks
+node scripts/report.mjs --hooks
+
+# Safely redact a transcript before attaching to a bug report (stdout by default)
+node scripts/report.mjs --redact <chat-id-or-prefix> > redacted.jsonl
+
 # Export Markdown or CSV
 node scripts/report.mjs --today --md
 node scripts/report.mjs --week --csv=projects
@@ -76,10 +92,18 @@ node scripts/report.mjs --since 2026-12-01 --until 2026-12-27 --tz UTC --project
 | `--project <substr>` | Filter by inferred project name substring |
 | `--top <N>` | Max projects shown in table (default: `15`) |
 | `--audit` | Show diagnostics, baseline breakdown, top noisy outputs, bloated chats, daily trend |
+| `--budget` | Audit baseline prompt token tax across rules, skill index, and MCP schemas |
+| `--cache-doctor` | Diagnose prompt cache drops and extra USD spent vs cached rate |
+| `--ttl-min <N>` | Idle gap threshold in minutes for `--cache-doctor` (default: `5`) |
+| `--hooks` | Audit installed `hooks.json` files (missing scripts, hot wildcards, timeouts, duplicates) |
+| `--redact <id\|file>` | Redact secrets, emails, IPs, and home paths from a `transcript.jsonl` to `stdout` |
+| `--out <file>` | Optional output file path for `--redact` (only writes when explicitly specified) |
 | `--compare <YYYY-MM-DD>` | Before/after A/B comparison |
 | `--json` / `--md` / `--csv [mode]` | Output format (`csv` mode: `days`, `projects`, `skills`, `models`) |
 | `--dir <path>` | Brain directory override (comma-separated allowed; env `AGY_BRAIN_DIR`) |
 | `--config <path>` | Optional JSON config override |
+| `--config-dir <path>` | Antigravity config directory override for `--budget` / `--hooks` |
+| `--mcp-dir <path>` | Antigravity MCP schema directory override for `--budget` |
 | `-h`, `--help` | Show CLI help |
 
 ## Sample Output

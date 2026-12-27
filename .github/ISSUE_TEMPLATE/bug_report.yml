@@ -1,0 +1,24 @@
+name: Bug report
+description: Report incorrect parsing, calculations, or CLI errors
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Include the command you ran and the unexpected result (redact personal paths/data).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "OS, Node.js version, Antigravity version"
+    validations:
+      required: true

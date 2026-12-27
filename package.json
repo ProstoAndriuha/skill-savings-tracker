@@ -1,0 +1,34 @@
+{
+  "name": "skill-savings-tracker",
+  "version": "2.0.0",
+  "type": "module",
+  "license": "MIT",
+  "description": "Read-only, zero-overhead Google Antigravity transcript.jsonl auditor for token usage, batched round-trips, conservative USD savings, A/B comparisons, and context bloat diagnostics.",
+  "bin": {
+    "agy-savings": "./scripts/report.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/report.test.mjs",
+    "report": "node scripts/report.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ProstoAndriuha/skill-savings-tracker.git"
+  },
+  "homepage": "https://github.com/ProstoAndriuha/skill-savings-tracker",
+  "bugs": {
+    "url": "https://github.com/ProstoAndriuha/skill-savings-tracker/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "agent-skills",
+    "antigravity-plugins",
+    "token-audit",
+    "transcript-analyzer",
+    "mcp",
+    "cli"
+  ]
+}

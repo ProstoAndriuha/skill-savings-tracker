@@ -2,6 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  extractClaudeCwd,
+  listClaudeTranscripts,
+  normalizeClaudeLine,
+  resolveClaudeDirs,
+} from "./claude-adapter.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULTS_PATH = path.resolve(__dirname, "..", "config", "defaults.json");
@@ -9,7 +15,7 @@ const USER_CONFIG_PATH = path.join(os.homedir(), ".gemini", "config", "skill-sav
 const MAX_STAT_BYTES = 5 * 1024 * 1024;
 const BASELINE_TOOLS = new Set(["read_file", "run_command", "edit_file", "write_file"]);
 const CM_PROTECT_RE = /\[context-mode protection:[^\]]*\][^(]*\(([\d.]+)\s*(KB|MB|B)\)/i;
-export const VERSION = "2.1.0";
+export const VERSION = "2.2.0";
 
 export function loadConfig(configPath = null) {
   const defaults = JSON.parse(fs.readFileSync(DEFAULTS_PATH, "utf8"));
@@ -461,15 +467,43 @@ export function listTranscripts(brainDirs, filterChat) {
   return [...seen.values()];
 }
 
+export function resolveTranscriptSources(options = {}) {
+  const agent = String(options.agent || "auto").toLowerCase();
+  const explicitAgy = Boolean(options.dirs);
+  const explicitClaude = Boolean(options.claudeDirs);
+  const useAgy = agent === "antigravity" || (agent === "auto" && (!explicitClaude || explicitAgy));
+  const useClaude = agent === "claude" || (agent === "auto" && (!explicitAgy || explicitClaude));
+
+  const brainDirs = useAgy ? resolveBrainDirs(options.dirs || null) : [];
+  const claudeDirs = useClaude ? resolveClaudeDirs(options.claudeDirs || null) : [];
+  const transcripts = [
+    ...listTranscripts(brainDirs, options.chat || null).map((t) => ({ ...t, format: "antigravity" })),
+    ...listClaudeTranscripts(claudeDirs, options.chat || null),
+  ];
+
+  return { agent, brainDirs, claudeDirs, transcripts };
+}
+
+export function parseEntriesFromLine(line, format) {
+  if (!line) return [];
+  let raw;
+  try {
+    raw = JSON.parse(line);
+  } catch {
+    return [];
+  }
+  if (format === "claude") return normalizeClaudeLine(raw);
+  return [raw];
+}
+
 export function analyze(options = {}) {
   const cfg = loadConfig(options.configPath || null);
   const getPricing = buildPricingMatcher(cfg.pricing);
   const tz = resolveTimeZone(options.tz);
-  const brainDirs = resolveBrainDirs(options.dirs || null);
+  const { agent, brainDirs, claudeDirs, transcripts } = resolveTranscriptSources(options);
   const sinceMs = options.sinceMs ?? parseLocalDateBound(options.since, false, tz);
   const untilMs = options.untilMs ?? parseLocalDateBound(options.until, true, tz);
   const compareMs = options.compare ? parseLocalDateBound(options.compare, false, tz) : null;
-  const filterChat = options.chat || null;
   const filterModel = options.model ? String(options.model).toLowerCase() : null;
   const filterProject = options.project ? String(options.project).toLowerCase() : null;
 
@@ -558,8 +592,7 @@ export function analyze(options = {}) {
     return dy;
   };
 
-  const transcripts = listTranscripts(brainDirs, filterChat);
-  for (const { convId, txPath, mtimeMs } of transcripts) {
+  for (const { convId, txPath, mtimeMs, format, projectHint } of transcripts) {
     if (sinceMs !== null && mtimeMs < sinceMs) continue;
 
     let txt;
@@ -570,7 +603,16 @@ export function analyze(options = {}) {
     }
 
     const lines = txt.split("\n");
-    const { project, defaultCwd } = detectProject(lines, projOpts);
+    let project;
+    let defaultCwd;
+    if (format === "claude") {
+      defaultCwd = extractClaudeCwd(lines);
+      project = defaultCwd ? projectFromPath(defaultCwd, projOpts) : (projectHint || "(claude)");
+    } else {
+      const detected = detectProject(lines, projOpts);
+      project = detected.project;
+      defaultCwd = detected.defaultCwd;
+    }
     if (filterProject && !project.toLowerCase().includes(filterProject)) continue;
 
     const pr = getProject(project);
@@ -593,13 +635,8 @@ export function analyze(options = {}) {
     };
 
     for (const line of lines) {
-      if (!line) continue;
-      let entry;
-      try {
-        entry = JSON.parse(line);
-      } catch {
-        continue;
-      }
+      const entries = parseEntriesFromLine(line, format);
+      for (const entry of entries) {
 
       const ts = entry?.created_at ? Date.parse(entry.created_at) : 0;
       const entryInRange = inRange(ts);
@@ -840,6 +877,7 @@ export function analyze(options = {}) {
         dy.savedUsd += savedUsdDirect + savedUsdAvoidCtx;
         if (turn.cmp) turn.cmp.savedUsd += savedUsdDirect + savedUsdAvoidCtx;
       }
+      }
     }
 
     for (const blk of chatBlocks) {
@@ -949,7 +987,9 @@ export function analyze(options = {}) {
     meta: {
       version: VERSION,
       methodology: "conservative-cached-rate",
+      agent,
       brainDirs,
+      claudeDirs,
       timezone: tz,
       period: options.periodLabel || "all time",
       filterModel,

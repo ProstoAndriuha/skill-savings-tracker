@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.2.0 — 2026-12-30
+
+### Added
+- **Claude Code JSONL support (`scripts/claude-adapter.mjs`):** Auto-discovers `~/.claude/projects/**/*.jsonl` (or `--claude-dir <path>` / `CLAUDE_PROJECTS_DIR`) and normalizes Claude Code sessions for both the default savings/usage report and `--cache-doctor`. Select source with `--agent auto|antigravity|claude`.
+- **Shareable Anonymized SVG Cards (`--svg`, `scripts/svg-card.mjs`):** Generates crisp dark-mode SVG summary cards for savings, `--cache-doctor`, and `--budget` without chat IDs or local paths (`stdout` by default; writes to disk only with `--out <file>`).
+- **Actionable `--cache-doctor` Recommendations:** Prints prioritized, dollar-quantified mitigation tips for top cache-drop root causes (`model-switch`, `ttl-idle-gap`, `system-or-hook-mutation`, `media-after-150k`, `context-compact-or-reset`, `unknown-prefix-change`) in both text and Markdown outputs.
+- **README Preview Cards:** Added anonymized SVG preview cards and updated v2.2.0 CLI examples for `--cache-doctor`, `--budget`, and savings.
+
 ## v2.1.0 — 2026-12-27
 
 ### Added

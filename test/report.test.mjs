@@ -20,6 +20,7 @@ import {
 } from "../scripts/formatters.mjs";
 import { analyzeHooks } from "../scripts/hooks-audit.mjs";
 import { redactTranscript } from "../scripts/redact.mjs";
+import { formatBudgetSvg, formatCacheDoctorSvg, formatSavingsSvg } from "../scripts/svg-card.mjs";
 
 function makeTempBrain(chats) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "sst-test-"));
@@ -254,7 +255,7 @@ test("A/B compare, audit diagnostics, and formatters", () => {
     assert.ok(csvProj.includes("app"));
 
     const parsed = JSON.parse(formatJson(res));
-    assert.equal(parsed.meta.version, "2.1.0");
+    assert.equal(parsed.meta.version, "2.2.0");
     assert.equal(parsed.meta.methodology, "conservative-cached-rate");
   } finally {
     cleanup(brain);
@@ -311,7 +312,10 @@ test("budget audit calculates rules, skills, MCP schemas, duplicates, and disabl
     assert.equal(res.duplicateTools[0].tool, "search");
     assert.ok(res.mcpServers.find((s) => s.server === "srv-a").heavy);
     assert.ok(res.recommendations.length >= 2);
-    assert.ok(formatBudgetText(res).includes("Baseline Prompt Budget Audit v2.1.0"));
+    assert.ok(formatBudgetText(res).includes("Baseline Prompt Budget Audit v2.2.0"));
+    const budgetSvg = formatBudgetSvg(res);
+    assert.ok(budgetSvg.startsWith("<svg") && budgetSvg.includes("Baseline Prompt Budget"));
+    assert.ok(budgetSvg.includes("srv-a"));
     assert.ok(formatBudgetMarkdown(res).includes("## MCP Servers"));
   } finally {
     cleanup(tmp);
@@ -370,8 +374,14 @@ test("cache-doctor classifies model-switch, media-after-150k, and ttl-idle-gap",
     assert.ok(causes.has("model-switch"));
     assert.ok(causes.has("ttl-idle-gap"));
     assert.ok(res.summary.totalWastedUsd > 0);
-    assert.ok(formatCacheDoctorText(res).includes("Prompt Cache Doctor v2.1.0"));
+    assert.ok(res.recommendations.length >= 3);
+    assert.ok(formatCacheDoctorText(res).includes("Prompt Cache Doctor v2.2.0"));
+    assert.ok(formatCacheDoctorText(res).includes("Recommendations:"));
+    assert.ok(formatCacheDoctorMarkdown(res).includes("## Recommendations"));
     assert.ok(formatCacheDoctorMarkdown(res).includes("## By Root Cause"));
+    const svg = formatCacheDoctorSvg(res);
+    assert.ok(svg.startsWith("<svg") && svg.includes("Prompt Cache Doctor"));
+    assert.ok(!svg.includes("cache-chat-1"));
   } finally {
     cleanup(brain);
   }
@@ -410,7 +420,7 @@ test("hooks-audit detects missing scripts, wildcard hot events, high timeouts, a
     assert.ok(codes.has("wildcard-hot-event"));
     assert.ok(codes.has("high-timeout"));
     assert.ok(codes.has("duplicate-event-hook"));
-    assert.ok(formatHooksText(res).includes("Hook Guard Audit v2.1.0"));
+    assert.ok(formatHooksText(res).includes("Hook Guard Audit v2.2.0"));
     assert.ok(formatHooksMarkdown(res).includes("## Findings"));
   } finally {
     cleanup(tmp);
@@ -446,5 +456,81 @@ test("redactTranscript sanitizes secrets, emails, IPs, and home paths while keep
     assert.equal(parsedLine.type, "GENERIC");
   } finally {
     cleanup(brain);
+  }
+});
+
+test("claude-adapter parses Claude Code JSONL for savings, cache-doctor, and SVG cards", () => {
+  const claudeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sst-claude-"));
+  const projDir = path.join(claudeRoot, "-home-dev-Projects-demo-app");
+  fs.mkdirSync(projDir, { recursive: true });
+  const lines = [
+    {
+      type: "user",
+      cwd: "/home/dev/Projects/demo-app",
+      timestamp: "2026-12-29T10:00:00Z",
+      message: { role: "user", content: "audit files" },
+    },
+    {
+      type: "assistant",
+      cwd: "/home/dev/Projects/demo-app",
+      timestamp: "2026-12-29T10:00:05Z",
+      message: {
+        model: "claude-sonnet-4-20250514",
+        usage: {
+          input_tokens: 1_000,
+          cache_read_input_tokens: 50_000,
+          cache_creation_input_tokens: 500,
+          output_tokens: 200,
+        },
+        content: [
+          {
+            type: "tool_use",
+            name: "mcp__agy-fast_fast__batch_search",
+            input: { queries: [{ type: "text", pattern: "a" }, { type: "text", pattern: "b" }] },
+          },
+        ],
+      },
+    },
+    {
+      type: "user",
+      cwd: "/home/dev/Projects/demo-app",
+      timestamp: "2026-12-29T10:00:07Z",
+      message: { role: "user", content: [{ type: "tool_result", content: "found 2 matches" }] },
+    },
+    {
+      type: "assistant",
+      cwd: "/home/dev/Projects/demo-app",
+      timestamp: "2026-12-29T10:01:00Z",
+      message: {
+        model: "claude-opus-4-20250514",
+        usage: {
+          input_tokens: 60_000,
+          cache_read_input_tokens: 0,
+          output_tokens: 300,
+        },
+        content: [{ type: "tool_use", name: "Read", input: { file_path: "/home/dev/Projects/demo-app/index.js" } }],
+      },
+    },
+  ];
+  fs.writeFileSync(path.join(projDir, "session-abc.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+
+  try {
+    const res = analyze({ agent: "claude", claudeDirs: [claudeRoot], tz: "UTC" });
+    assert.equal(res.chats, 1);
+    assert.equal(res.audit.turns, 2);
+    assert.equal(res.totals.savedRounds, 1);
+    assert.equal(res.byProject[0].project, "demo-app");
+
+    const doc = analyzeCacheDoctor({ agent: "claude", claudeDirs: [claudeRoot], tz: "UTC" });
+    assert.equal(doc.summary.missEvents, 1);
+    assert.equal(doc.byCause[0].cause, "model-switch");
+    assert.ok(doc.recommendations.length >= 1);
+
+    const savingsSvg = formatSavingsSvg(res);
+    assert.ok(savingsSvg.startsWith("<svg") && savingsSvg.includes("Skill Savings"));
+    assert.ok(!savingsSvg.includes("demo-app"));
+    assert.ok(!savingsSvg.includes("session-abc"));
+  } finally {
+    cleanup(claudeRoot);
   }
 });

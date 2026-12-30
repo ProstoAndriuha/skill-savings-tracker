@@ -490,6 +490,10 @@ export function formatCacheDoctorText(res) {
       );
     }
   }
+  if (Array.isArray(res.recommendations) && res.recommendations.length) {
+    out.push("\nRecommendations:");
+    for (const r of res.recommendations) out.push(`- ${r}`);
+  }
   out.push("Methodology: extra cost = uncached input_tokens * (input_rate - cached_rate) on non-first turns with cache drop (100% local, read-only).");
   return out.join("\n");
 }
@@ -518,6 +522,9 @@ export function formatCacheDoctorMarkdown(res) {
       "| --- | --- | --- | ---: | ---: | --- |",
       ...topIncidents.slice(0, 8).map((i) => `| \`${i.chatId}\` | ${i.project} | ${i.cause} | ${fmtNum(i.inTok)} | ${fmtUsd(i.wastedUsd)} | ${i.detail} |`)
     );
+  }
+  if (Array.isArray(res.recommendations) && res.recommendations.length) {
+    lines.push("", "## Recommendations", "", ...res.recommendations.map((r) => `- ${r}`));
   }
   return lines.join("\n");
 }

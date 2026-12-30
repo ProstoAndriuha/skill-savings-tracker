@@ -18,9 +18,10 @@ import {
 } from "./formatters.mjs";
 import { analyzeHooks } from "./hooks-audit.mjs";
 import { redactTranscript } from "./redact.mjs";
+import { formatBudgetSvg, formatCacheDoctorSvg, formatSavingsSvg } from "./svg-card.mjs";
 
 function printHelp() {
-  console.log(`Skill Savings & Transcript Auditor v2.1.0
+  console.log(`Skill Savings & Transcript Auditor v2.2.0
 Usage: node scripts/report.mjs [options]
 
 Modes:
@@ -29,7 +30,7 @@ Modes:
   --cache-doctor         Diagnose prompt cache drops (model switch, TTL, media >150k, hooks)
   --hooks                Audit installed hooks.json files (missing scripts, hot wildcards, duplicates)
   --redact <id|file>     Sanitize a transcript.jsonl (secrets, emails, IPs, home paths) to stdout
-  --out <file>           Optional output file for --redact (writes only when explicitly provided)
+  --out <file>           Optional output file for --redact or --svg (writes only when explicitly provided)
 
 Date presets (local timezone unless --tz is set):
   --today                Today only
@@ -42,6 +43,7 @@ Date presets (local timezone unless --tz is set):
   --tz <IANA>            Timezone override (e.g. UTC, Europe/Kyiv)
 
 Filters & diagnostics:
+  --agent <mode>         Transcript source: auto (default), antigravity, or claude
   --chat <id>            Single conversation ID
   --model <substr>       Filter by model name substring (or pricing tier for --budget)
   --project <substr>     Filter by project name substring
@@ -53,10 +55,12 @@ Filters & diagnostics:
 Output formats:
   --json                 JSON output
   --md                   GitHub-flavored Markdown report
+  --svg                  Anonymized dark-mode SVG summary card (stdout, or --out <file>)
   --csv [mode]           CSV export (default report): days (default), projects, skills, models
 
 Paths & config:
-  --dir <path>           Brain directory override (comma-separated allowed; env AGY_BRAIN_DIR)
+  --dir <path>           Antigravity brain dir override (comma-separated; env AGY_BRAIN_DIR)
+  --claude-dir <path>    Claude Code projects dir override (comma-separated; env CLAUDE_PROJECTS_DIR)
   --config <path>        Optional JSON config override (pricing, projectRoots, mcpSkillAliases)
   --config-dir <path>    Antigravity config dir override for --budget / --hooks (default: ~/.gemini/config)
   --mcp-dir <path>       Antigravity MCP schemas dir override for --budget (default: ~/.gemini/antigravity/mcp)
@@ -82,6 +86,21 @@ const topRaw = argVal("--top");
 const topN = topRaw && !Number.isNaN(Number(topRaw)) ? Math.max(1, Number(topRaw)) : 15;
 const asJson = hasFlag("--json");
 const asMd = hasFlag("--md");
+const asSvg = hasFlag("--svg");
+const outFile = argVal("--out");
+const agentMode = argVal("--agent") || "auto";
+const claudeDirs = argVal("--claude-dir");
+
+function emitSvg(svgText) {
+  if (outFile) {
+    const resolved = path.resolve(outFile);
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    fs.writeFileSync(resolved, svgText, "utf8");
+    console.log(`SVG card written -> ${resolved}`);
+  } else {
+    console.log(svgText);
+  }
+}
 
 // Mode 1: --redact <chatId|file>
 const redactTarget = argVal("--redact");
@@ -124,6 +143,7 @@ if (hasFlag("--budget")) {
     model: argVal("--model"),
   });
   if (asJson) console.log(formatJson(res));
+  else if (asSvg) emitSvg(formatBudgetSvg(res));
   else if (asMd) console.log(formatBudgetMarkdown(res, { topN }));
   else console.log(formatBudgetText(res, { topN }));
   process.exit(0);
@@ -192,18 +212,21 @@ if (hasFlag("--cache-doctor")) {
     untilMs,
     tz,
     periodLabel,
+    agent: agentMode,
     chat: argVal("--chat"),
     model: argVal("--model"),
     project: argVal("--project"),
     dirs: argVal("--dir"),
+    claudeDirs,
     configPath: argVal("--config"),
     ttlGapMs: !Number.isNaN(ttlMin) && ttlMin > 0 ? ttlMin * 60_000 : undefined,
   });
-  if (res.meta.brainDirs.length === 0) {
-    console.log("No Antigravity brain transcript directories found.");
+  if (res.meta.brainDirs.length === 0 && res.meta.claudeDirs.length === 0) {
+    console.log("No Antigravity or Claude Code transcript directories found.");
     process.exit(0);
   }
   if (asJson) console.log(formatJson(res));
+  else if (asSvg) emitSvg(formatCacheDoctorSvg(res));
   else if (asMd) console.log(formatCacheDoctorMarkdown(res));
   else console.log(formatCacheDoctorText(res));
   process.exit(0);
@@ -222,21 +245,25 @@ const result = analyze({
   untilMs,
   tz,
   periodLabel,
+  agent: agentMode,
   chat: argVal("--chat"),
   model: argVal("--model"),
   project: argVal("--project"),
   compare,
   dirs: argVal("--dir"),
+  claudeDirs,
   configPath: argVal("--config"),
 });
 
-if (result.meta.brainDirs.length === 0) {
-  console.log("No Antigravity brain transcript directories found.");
+if (result.meta.brainDirs.length === 0 && result.meta.claudeDirs.length === 0) {
+  console.log("No Antigravity or Claude Code transcript directories found.");
   process.exit(0);
 }
 
 if (asJson) {
   console.log(formatJson(result));
+} else if (asSvg) {
+  emitSvg(formatSavingsSvg(result));
 } else if (asMd) {
   console.log(formatMarkdown(result, { topN }));
 } else if (csvMode) {

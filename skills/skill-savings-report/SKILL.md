@@ -24,5 +24,5 @@ Common flags:
 - Filters: `--chat <conversationId>`, `--model <substr>`, `--project <substr>`, `--top N` (default `15`)
 - Diagnostics: `--audit` (baseline breakdown, noisy outputs, cache-miss spikes, `/compact` opportunity, `[lean-ctx]` nudges, dup/seq reads, bloated chats, daily trend)
 - A/B comparison: `--compare YYYY-MM-DD` (before vs after metrics)
-- Output formats: `--json`, `--md`, `--csv [days|projects|skills|models]`
-- Paths & config: `--dir <path>` (or `AGY_BRAIN_DIR`), `--config <path>`, `--config-dir <path>`, `--mcp-dir <path>`
+- Output formats: `--json`, `--md`, `--svg` (anonymized summary card; optional `--out <file>`), `--csv [days|projects|skills|models]`
+- Sources & paths: `--agent auto|antigravity|claude`, `--dir <path>` (or `AGY_BRAIN_DIR`), `--claude-dir <path>` (or `CLAUDE_PROJECTS_DIR`), `--config <path>`, `--config-dir <path>`, `--mcp-dir <path>`

@@ -3,14 +3,16 @@ import {
   VERSION,
   buildPricingMatcher,
   detectProject,
-  listTranscripts,
   loadConfig,
+  parseEntriesFromLine,
   parseLocalDateBound,
-  resolveBrainDirs,
+  projectFromPath,
   resolveTimeZone,
+  resolveTranscriptSources,
   unquoteStr,
   usd,
 } from "./analyzer.mjs";
+import { extractClaudeCwd } from "./claude-adapter.mjs";
 
 const MEDIA_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|heic|heif|pdf|mp4|webm|mov|mp3|wav|m4a|ogg|flac)$/i;
 const DEFAULT_TTL_GAP_MS = 5 * 60 * 1000;
@@ -31,10 +33,9 @@ export function analyzeCacheDoctor(options = {}) {
   const cfg = loadConfig(options.configPath || null);
   const getPricing = buildPricingMatcher(cfg.pricing);
   const tz = resolveTimeZone(options.tz);
-  const brainDirs = resolveBrainDirs(options.dirs || null);
+  const { agent, brainDirs, claudeDirs, transcripts } = resolveTranscriptSources(options);
   const sinceMs = options.sinceMs ?? parseLocalDateBound(options.since, false, tz);
   const untilMs = options.untilMs ?? parseLocalDateBound(options.until, true, tz);
-  const filterChat = options.chat || null;
   const filterModel = options.model ? String(options.model).toLowerCase() : null;
   const filterProject = options.project ? String(options.project).toLowerCase() : null;
   const ttlGapMs = Number(options.ttlGapMs) > 0 ? Number(options.ttlGapMs) : DEFAULT_TTL_GAP_MS;
@@ -63,8 +64,7 @@ export function analyzeCacheDoctor(options = {}) {
     c.wastedUsd += wastedUsd;
   };
 
-  const transcripts = listTranscripts(brainDirs, filterChat);
-  for (const { convId, txPath, mtimeMs } of transcripts) {
+  for (const { convId, txPath, mtimeMs, format, projectHint } of transcripts) {
     if (sinceMs !== null && mtimeMs < sinceMs) continue;
     let txt;
     try {
@@ -74,7 +74,13 @@ export function analyzeCacheDoctor(options = {}) {
     }
 
     const lines = txt.split("\n");
-    const { project } = detectProject(lines, projOpts);
+    let project;
+    if (format === "claude") {
+      const cwd = extractClaudeCwd(lines);
+      project = cwd ? projectFromPath(cwd, projOpts) : (projectHint || "(claude)");
+    } else {
+      project = detectProject(lines, projOpts).project;
+    }
     if (filterProject && !project.toLowerCase().includes(filterProject)) continue;
 
     let prev = null;
@@ -89,20 +95,14 @@ export function analyzeCacheDoctor(options = {}) {
     };
 
     for (const line of lines) {
-      if (!line) continue;
-      let entry;
-      try {
-        entry = JSON.parse(line);
-      } catch {
-        continue;
-      }
+      const entries = parseEntriesFromLine(line, format);
+      for (const entry of entries) {
+        if (entry?.type === "SYSTEM_MESSAGE") {
+          if (prev) sawSystemMsg = true;
+          continue;
+        }
 
-      if (entry?.type === "SYSTEM_MESSAGE") {
-        if (prev) sawSystemMsg = true;
-        continue;
-      }
-
-      if (entry?.type !== "PLANNER_RESPONSE") continue;
+        if (entry?.type !== "PLANNER_RESPONSE") continue;
 
       const ts = entry?.created_at ? Date.parse(entry.created_at) : 0;
       const model = entry.model || "unknown";
@@ -173,6 +173,7 @@ export function analyzeCacheDoctor(options = {}) {
       prev = { model, ts, ctxTok };
       sawMedia = nextSawMedia;
       sawSystemMsg = false;
+      }
     }
 
     if (chatHadActive) chatsAnalyzed += 1;
@@ -189,16 +190,49 @@ export function analyzeCacheDoctor(options = {}) {
     .sort((a, b) => b.wastedUsd - a.wastedUsd)
     .slice(0, 10);
 
+  const ttlGapMin = +(ttlGapMs / 60_000).toFixed(1);
+  const fmtMoney = (v) => (v >= 1 ? `$${v.toFixed(2)}` : `$${v.toFixed(3)}`);
+  const recommendations = [];
+  for (const c of causes.slice(0, 4)) {
+    if (c.cause === "model-switch") {
+      recommendations.push(
+        `Avoid mid-chat model switches (${c.count} events, ${fmtMoney(c.wastedUsd)} extra) — finish the current phase or open a fresh chat before switching models.`
+      );
+    } else if (c.cause === "ttl-idle-gap") {
+      recommendations.push(
+        `${c.count} cache drops (${fmtMoney(c.wastedUsd)} extra) came from idle gaps >=${ttlGapMin}m — run /compact or start a fresh chat before resuming long idle sessions.`
+      );
+    } else if (c.cause === "system-or-hook-mutation") {
+      recommendations.push(
+        `${c.count} cache drops (${fmtMoney(c.wastedUsd)} extra) followed SYSTEM_MESSAGE/hook injections — run --hooks and trim noisy hot-event hooks.`
+      );
+    } else if (c.cause === "media-after-150k") {
+      recommendations.push(
+        `${c.count} media reads above 150k ctx cost ${fmtMoney(c.wastedUsd)} extra — delegate screenshot/image audits to a subagent returning text-only findings.`
+      );
+    } else if (c.cause === "context-compact-or-reset") {
+      recommendations.push(
+        `${c.count} mid-chat resets/compactions cost ${fmtMoney(c.wastedUsd)} extra — compact earlier (~150k) before context drifts past 300k.`
+      );
+    } else if (c.cause === "unknown-prefix-change") {
+      recommendations.push(
+        `${c.count} prefix-change misses (${fmtMoney(c.wastedUsd)} extra) — check for dynamic rules, toggled MCP servers, or Plan-Mode toggles mid-session.`
+      );
+    }
+  }
+
   return {
     meta: {
       version: VERSION,
       mode: "cache-doctor",
+      agent,
       brainDirs,
+      claudeDirs,
       timezone: tz,
       period: options.periodLabel || "all time",
       filterModel,
       filterProject,
-      ttlGapMinutes: +(ttlGapMs / 60_000).toFixed(1),
+      ttlGapMinutes: ttlGapMin,
     },
     summary: {
       chats: chatsAnalyzed,
@@ -210,5 +244,6 @@ export function analyzeCacheDoctor(options = {}) {
     },
     byCause: causes,
     topIncidents,
+    recommendations,
   };
 }

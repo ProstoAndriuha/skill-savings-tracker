@@ -5,8 +5,19 @@
   "license": "MIT",
   "description": "Read-only, zero-dependency auditor for Google Antigravity & Claude Code transcripts: Prompt Cache Doctor, baseline prompt budget, hook audit, token savings, and shareable SVG cards.",
   "bin": {
-    "agy-savings": "./scripts/report.mjs"
+    "skill-savings-tracker": "scripts/report.mjs",
+    "agy-savings": "scripts/report.mjs"
   },
+  "files": [
+    "scripts/",
+    "config/",
+    "skills/",
+    "assets/",
+    "plugin.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node --test test/report.test.mjs",
     "report": "node scripts/report.mjs"
@@ -16,7 +27,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/ProstoAndriuha/skill-savings-tracker.git"
+    "url": "git+https://github.com/ProstoAndriuha/skill-savings-tracker.git"
   },
   "homepage": "https://github.com/ProstoAndriuha/skill-savings-tracker",
   "bugs": {

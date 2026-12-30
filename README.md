@@ -10,7 +10,7 @@ Read-only CLI auditor for **Google Antigravity** (`transcript.jsonl`) and **Clau
 
 ```bash
 # Find out how much prompt cache drops cost you in the last 7 days (zero install)
-npx github:ProstoAndriuha/skill-savings-tracker --week --cache-doctor
+npx skill-savings-tracker --week --cache-doctor
 ```
 
 <p align="center">
@@ -42,19 +42,19 @@ Run directly without installing:
 
 ```bash
 # Diagnose prompt cache drops (last 7 days)
-npx github:ProstoAndriuha/skill-savings-tracker --week --cache-doctor
+npx skill-savings-tracker --week --cache-doctor
 
 # Audit baseline prompt token tax (rules, skills, MCP schemas)
-npx github:ProstoAndriuha/skill-savings-tracker --budget
+npx skill-savings-tracker --budget
 
 # Today's token spend & optimizer savings
-npx github:ProstoAndriuha/skill-savings-tracker --today
+npx skill-savings-tracker --today
 
 # Audit Claude Code sessions only
-npx github:ProstoAndriuha/skill-savings-tracker --agent claude --week --cache-doctor
+npx skill-savings-tracker --agent claude --week --cache-doctor
 
 # Generate an anonymized shareable SVG card
-npx github:ProstoAndriuha/skill-savings-tracker --week --cache-doctor --svg --out cache-card.svg
+npx skill-savings-tracker --week --cache-doctor --svg --out cache-card.svg
 ```
 
 Or install as a Google Antigravity plugin:
